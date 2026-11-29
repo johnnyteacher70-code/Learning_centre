@@ -1,0 +1,7 @@
+# Maxfiy va mahalliy fayllar serverga yuklanmaydi
+.env*
+*.local.md
+.next
+node_modules
+supabase/seed_demo*.sql
+supabase/clear_demo.sql

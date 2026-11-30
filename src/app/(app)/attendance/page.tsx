@@ -4,7 +4,7 @@ import { getProfile } from "@/lib/auth";
 import { DateNav } from "@/components/date-nav";
 import { createClient } from "@/lib/supabase/server";
 import { Badge, Card, CardHeader, EmptyState, PageHeader } from "@/components/ui";
-import { addDays, formatDate, formatTime, isoWeekday, todayTashkent, WEEKDAYS } from "@/lib/format";
+import { addDays, formatClock, formatDate, formatTime, isoWeekday, todayTashkent, WEEKDAYS } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Davomat" };
 
@@ -27,7 +27,7 @@ export default async function AttendancePage({ searchParams }: PageProps<"/atten
 
   const ids = (groups ?? []).map((g) => g.id);
   const { data: lessons } = ids.length
-    ? await supabase.from("lessons").select("group_id, status, attendance(id)").eq("date", date).in("group_id", ids)
+    ? await supabase.from("lessons").select("group_id, status, started_at, ended_at, attendance(id)").eq("date", date).in("group_id", ids)
     : { data: [] };
   const lessonBy = new Map((lessons ?? []).map((l) => [l.group_id, l]));
 
@@ -39,12 +39,16 @@ export default async function AttendancePage({ searchParams }: PageProps<"/atten
       count: g.group_students.filter((m) => !m.left_at).length,
       marked: !!l?.attendance?.length,
       cancelled: l?.status === "cancelled",
+      startedAt: (l?.started_at as string | null) ?? null,
+      endedAt: (l?.ended_at as string | null) ?? null,
     };
   });
   const { data: holiday } = await supabase.from("holidays").select("name").eq("date", date).maybeSingle();
   const scheduled = rows.filter((g) => g.weekdays.includes(wd));
   const others = rows.filter((g) => !g.weekdays.includes(wd));
-  const done = scheduled.filter((g) => g.marked).length;
+  const isToday = date === today;
+  const done = scheduled.filter((g) => g.cancelled || (isToday ? g.endedAt || (g.marked && !g.startedAt) : g.marked)).length;
+  const live = scheduled.filter((g) => g.startedAt && !g.endedAt).length;
 
   return (
     <>
@@ -63,14 +67,21 @@ export default async function AttendancePage({ searchParams }: PageProps<"/atten
       <Card>
         <CardHeader
           title={`Shu kungi darslar`}
-          actions={scheduled.length > 0 && <span className="text-sm text-zinc-500">{done} / {scheduled.length} davomat qilindi</span>}
+          actions={
+            scheduled.length > 0 && (
+              <span className="text-sm text-zinc-500">
+                {live > 0 && <span className="mr-2 font-medium text-emerald-700">● {live} ta dars davom etmoqda</span>}
+                {done} / {scheduled.length} {isToday ? "tugadi" : "davomat qilindi"}
+              </span>
+            )
+          }
         />
         {scheduled.length === 0 ? (
           <EmptyState title="Bu kunda dars yo'q" text="Guruhlarning dars kunlari bo'yicha shu sanada dars rejalashtirilmagan." />
         ) : (
           <ul className="divide-y divide-zinc-100">
             {scheduled.map((g) => (
-              <GroupRow key={g.id} g={g} date={date} />
+              <GroupRow key={g.id} g={g} date={date} isToday={isToday} />
             ))}
           </ul>
         )}
@@ -84,7 +95,7 @@ export default async function AttendancePage({ searchParams }: PageProps<"/atten
           <Card className="mt-3">
             <ul className="divide-y divide-zinc-100">
               {others.map((g) => (
-                <GroupRow key={g.id} g={g} date={date} />
+                <GroupRow key={g.id} g={g} date={date} isToday={isToday} />
               ))}
             </ul>
           </Card>
@@ -97,9 +108,21 @@ export default async function AttendancePage({ searchParams }: PageProps<"/atten
 function GroupRow({
   g,
   date,
+  isToday,
 }: {
-  g: { id: string; name: string; start_time: string | null; teacherName?: string; count: number; marked: boolean; cancelled: boolean };
+  g: {
+    id: string;
+    name: string;
+    start_time: string | null;
+    teacherName?: string;
+    count: number;
+    marked: boolean;
+    cancelled: boolean;
+    startedAt: string | null;
+    endedAt: string | null;
+  };
   date: string;
+  isToday: boolean;
 }) {
   return (
     <li>
@@ -115,8 +138,16 @@ function GroupRow({
         </div>
         {g.cancelled ? (
           <Badge className="bg-zinc-100 text-zinc-600 ring-zinc-200">Bekor qilingan</Badge>
+        ) : g.endedAt ? (
+          <Badge className="bg-emerald-50 text-emerald-700 ring-emerald-200">
+            ✓ Tugadi {formatClock(g.startedAt)}–{formatClock(g.endedAt)}
+          </Badge>
+        ) : g.startedAt ? (
+          <Badge className="bg-emerald-600 text-white ring-emerald-600">● Davom etmoqda</Badge>
         ) : g.marked ? (
           <Badge className="bg-emerald-50 text-emerald-700 ring-emerald-200">✓ Qilingan</Badge>
+        ) : isToday ? (
+          <Badge className="bg-indigo-50 text-indigo-700 ring-indigo-200">▶ Boshlash</Badge>
         ) : (
           <Badge className="bg-amber-50 text-amber-700 ring-amber-200">Qilinmagan</Badge>
         )}

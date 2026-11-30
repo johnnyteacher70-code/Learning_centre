@@ -47,3 +47,43 @@ export async function setLessonCancelled(groupId: string, date: string, cancelle
   revalidatePath("/");
   return { ok: true as const };
 }
+
+function revalidateLesson(groupId: string) {
+  revalidatePath("/attendance");
+  revalidatePath(`/attendance/${groupId}`);
+  revalidatePath(`/groups/${groupId}`);
+  revalidatePath("/");
+}
+
+/** Darsni boshlash (faqat bugungi dars) */
+export async function startLesson(groupId: string) {
+  await requireStaff();
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_lesson_phase", { p_group_id: groupId, p_phase: "start" });
+  if (error) return { error: error.message };
+  revalidateLesson(groupId);
+  return { ok: true as const };
+}
+
+/** Davomatni saqlab, darsni tugatish */
+export async function finishLesson(groupId: string, entries: AttendanceEntry[]) {
+  await requireStaff();
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tashkent" }).format(new Date());
+  const saved = await saveAttendance(groupId, today, entries);
+  if ("error" in saved && saved.error) return saved;
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_lesson_phase", { p_group_id: groupId, p_phase: "finish" });
+  if (error) return { error: error.message };
+  revalidateLesson(groupId);
+  return { ok: true as const };
+}
+
+/** Tugagan darsni qayta ochish (o'sha kuni) */
+export async function reopenLesson(groupId: string) {
+  await requireStaff();
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("set_lesson_phase", { p_group_id: groupId, p_phase: "reopen" });
+  if (error) return { error: error.message };
+  revalidateLesson(groupId);
+  return { ok: true as const };
+}

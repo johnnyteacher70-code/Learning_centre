@@ -106,3 +106,19 @@ export function str(v: FormDataEntryValue | null) {
   const s = String(v ?? "").trim();
   return s.length ? s : null;
 }
+
+/** Vaqt tamg'asidan Toshkent vaqti bo'yicha "14:05" */
+export function formatClock(iso: string | null | undefined) {
+  if (!iso) return "";
+  return new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tashkent", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso));
+}
+
+/** Davomiylik: "1 soat 25 daqiqa" */
+export function formatDuration(fromIso: string, toIso: string | Date = new Date()) {
+  const ms = Math.max(0, new Date(toIso).getTime() - new Date(fromIso).getTime());
+  const total = Math.floor(ms / 60000);
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  if (h === 0) return `${m} daqiqa`;
+  return m ? `${h} soat ${m} daqiqa` : `${h} soat`;
+}

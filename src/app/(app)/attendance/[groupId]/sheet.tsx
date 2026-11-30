@@ -2,8 +2,9 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { saveAttendance, type AttendanceEntry } from "../actions";
-import { cn } from "@/components/ui";
+import { finishLesson, saveAttendance, type AttendanceEntry } from "../actions";
+import { buttonClass, cn } from "@/components/ui";
+import { useConfirm } from "@/components/confirm";
 
 type Status = AttendanceEntry["status"];
 const OPTIONS: { value: Status; label: string; on: string }[] = [
@@ -20,6 +21,7 @@ export function AttendanceSheet({
   initial,
   readOnly,
   alreadySaved,
+  live = false,
 }: {
   groupId: string;
   date: string;
@@ -27,8 +29,11 @@ export function AttendanceSheet({
   initial: Record<string, Status>;
   readOnly: boolean;
   alreadySaved: boolean;
+  /** Dars davom etmoqda: «Darsni tugatish» tugmasi ko'rinadi */
+  live?: boolean;
 }) {
   const router = useRouter();
+  const confirm = useConfirm();
   const [marks, setMarks] = useState<Record<string, Status>>(() =>
     Object.fromEntries(students.map((s) => [s.id, initial[s.id] ?? "present"])),
   );
@@ -53,6 +58,27 @@ export function AttendanceSheet({
       if ("error" in res && res.error) setMessage({ type: "error", text: res.error });
       else {
         setMessage({ type: "ok", text: "Davomat saqlandi" });
+        router.refresh();
+      }
+    });
+  }
+
+  async function finish() {
+    const absent = Object.values(marks).filter((m) => m === "absent").length;
+    const ok = await confirm({
+      title: "Darsni tugatasizmi?",
+      text: `Davomat saqlanadi: ${students.length - absent} kishi keldi, ${absent} kishi kelmadi. Keyin ham 48 soat ichida tuzatish mumkin.`,
+      confirmLabel: "Darsni tugatish",
+    });
+    if (!ok) return;
+    startTransition(async () => {
+      const res = await finishLesson(
+        groupId,
+        students.map((s) => ({ student_id: s.id, status: marks[s.id] })),
+      );
+      if ("error" in res && res.error) setMessage({ type: "error", text: res.error });
+      else {
+        setMessage({ type: "ok", text: "Dars tugadi, davomat saqlandi" });
         router.refresh();
       }
     });
@@ -107,11 +133,15 @@ export function AttendanceSheet({
             <span className="text-zinc-500">Bu sana uchun davomatni faqat administrator o&apos;zgartira oladi.</span>
           ) : (
             <span className="text-zinc-500">
-              {alreadySaved ? "Davomat avval saqlangan. O'zgartirib, qayta saqlashingiz mumkin." : "Hamma «Keldi» holatida. Faqat kelmaganlarni belgilang."}
+              {live
+                ? "Kelmaganlarni belgilang. Dars oxirida «Darsni tugatish» ni bosing."
+                : alreadySaved
+                  ? "Davomat avval saqlangan. O'zgartirib, qayta saqlashingiz mumkin."
+                  : "Hamma «Keldi» holatida. Faqat kelmaganlarni belgilang."}
             </span>
           )}
         </div>
-        {!readOnly && (
+        {!readOnly && !live && (
           <button
             type="button"
             onClick={save}
@@ -120,6 +150,16 @@ export function AttendanceSheet({
           >
             {pending ? "Saqlanmoqda…" : "Saqlash"}
           </button>
+        )}
+        {!readOnly && live && (
+          <div className="grid grid-cols-[1fr_2fr] gap-2 sm:flex">
+            <button type="button" onClick={save} disabled={pending} className={buttonClass("secondary", "py-3 sm:py-2.5")}>
+              Saqlash
+            </button>
+            <button type="button" onClick={finish} disabled={pending} className={buttonClass("primary", "py-3 font-semibold sm:px-6 sm:py-2.5")}>
+              {pending ? "Saqlanmoqda…" : "■ Darsni tugatish"}
+            </button>
+          </div>
         )}
       </div>
     </div>
